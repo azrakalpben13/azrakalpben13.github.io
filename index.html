@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gece Yolu</title><link rel="manifest" href="manifest.json">
+<link rel="manifest" href="manifest.json">
+<meta name="claude:search" content="Gece Yolu, ıslak asfaltta trafikten kaçılan 3B araba oyunu. Oyuncu spor arabayı arkadan görür, şerit değiştirir ve nitro kullanır. Yansıma, sis ve ışıma efektleri vardır.">
+<style>
+:root{box-sizing:border-box;color-scheme:dark;--bg:#070b16;--ink:#eef2ff;--vurgu:#ffb22e;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif;display:flex;flex-direction:column;touch-action:none;user-select:none;-webkit-user-select:none}
+header,nav{display:flex;gap:8px;justify-content:space-between;padding:8px;font-weight:700}
+#c{flex:1;min-height:0;width:100%;display:block}
+#mesaj{position:fixed;left:0;right:0;top:22%;text-align:center;font-size:24px;font-weight:800;text-shadow:0 2px 8px #000;pointer-events:none}
+button{flex:1;padding:16px 4px;border:0;border-radius:10px;background:var(--vurgu);color:#111;font:700 18px system-ui}
+</style></head><body>
+<header><span id="skor">Skor: 0</span><span id="rekor"></span></header>
+<canvas id="c"></canvas><div id="mesaj">Başla’ya dokun</div>
+<nav><button id="sol" aria-label="Sola">◀</button><button id="basla">Başla</button><button id="nitro">Nitro</button><button id="sag" aria-label="Sağa">▶</button></nav>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),T=THREE,cv=$('c');
+const R=new T.WebGLRenderer({canvas:cv});R.setPixelRatio(Math.min(devicePixelRatio,1.25));
+R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;
+const sahne=new T.Scene();const gk=document.createElement('canvas');gk.width=4;gk.height=256;{const g=gk.getContext('2d'),l=g.createLinearGradient(0,0,0,256);
+[[0,'#8d7bb5'],[.22,'#e99aa0'],[.4,'#ffc98a'],[.55,'#d9896a'],[1,'#5a3b3a']].forEach(c=>l.addColorStop(...c));g.fillStyle=l;g.fillRect(0,0,4,256)}
+sahne.background=new T.CanvasTexture(gk);sahne.background.encoding=T.sRGBEncoding;
+const kam=new T.PerspectiveCamera(60,1,.5,300),ayna=kam.clone();
+
+// ortam ışığı (vernik yansıması için)
+const es=new T.Scene();es.background=new T.Color(0x8a5a62);
+[[0,8,0,12,.2,3,6],[-8,3,0,.2,2,10,4],[8,3,-3,.2,2,10,2]].forEach((p,i)=>{const m=new T.Mesh(new T.BoxGeometry(p[3],p[4],p[5]),new T.MeshBasicMaterial({color:new T.Color([0xffe2c0,0xff9a55,0xc9a0ff][i]).multiplyScalar(p[6])}));m.position.set(p[0],p[1],p[2]);es.add(m)});
+sahne.environment=new T.PMREMGenerator(R).fromScene(es,.02).texture;
+sahne.add(new T.HemisphereLight(0xffc4b0,0x3a2418,.8));
+const ay=new T.DirectionalLight(0xffb070,2.2);ay.position.set(7,6,-4);ay.castShadow=true;ay.shadow.mapSize.set(1024,1024);
+Object.assign(ay.shadow.camera,{left:-8,right:8,top:12,bottom:-12});sahne.add(ay);
+
+// prosedürel asfalt
+const N=512,hash=(x,y)=>{const s=Math.sin(x*127.1+y*311.7)*43758.5453;return s-Math.floor(s)};
+function gurultu(u,v,f){const x=u*f,y=v*f,i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j,s=a*a*(3-2*a),t=b*b*(3-2*b),h=(p,q)=>hash((p+f)%f,(q+f)%f);
+return (h(i,j)*(1-s)+h(i+1,j)*s)*(1-t)+(h(i,j+1)*(1-s)+h(i+1,j+1)*s)*t}
+const yuk=new Float32Array(N*N),renk=[],puruz=[],golge=[];
+for(let y=0;y<N;y++)for(let x=0;x<N;x++){const u=x/N,v=y/N,k=y*N+x;
+const tas=gurultu(u,v,128),catlak=Math.max(0,1-Math.abs(gurultu(u,v,7)+.25*gurultu(u,v,31)-.62)*70);
+const su=gurultu(u,v,4)*.75+gurultu(u,v,13)*.25,islak=T.MathUtils.smoothstep(su,.56,.62);
+const kenar=Math.max(0,1-Math.abs(su-.57)*14);
+yuk[k]=(tas*.7+gurultu(u,v,256)*.3-catlak)*(1-islak);
+const c=(38+tas*45-catlak*30)*(1-islak*.55);renk[k]=c;puruz[k]=235-islak*225;golge[k]=255*(1-.6*kenar)*(1-.5*catlak)}
+function doku(f,srgb){const c=document.createElement('canvas');c.width=c.height=N;const g=c.getContext('2d'),d=g.createImageData(N,N);
+for(let k=0;k<N*N;k++){const p=f(k);d.data.set([p[0],p[1],p[2],255],k*4)}g.putImageData(d,0,0);
+const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(1,21);t.anisotropy=8;t.flipY=false;if(srgb)t.encoding=T.sRGBEncoding;return t}
+const gri=a=>k=>[a[k],a[k],a[k]];
+const alb=doku(gri(renk),true),ao=doku(gri(golge));
+const nrm=doku(k=>{const x=k%N,y=k/N|0,dx=yuk[y*N+(x+1)%N]-yuk[y*N+(x+N-1)%N],dy=yuk[(y+1)%N*N+x]-yuk[(y+N-1)%N*N+x],n=new T.Vector3(-dx*2,-dy*2,1).normalize();return[n.x*127+128,n.y*127+128,n.z*127+128]});
+const rgh=doku(gri(puruz));
+
+// yol + düzlemsel yansıma
+const yansima=new T.WebGLRenderTarget(512,512,{type:T.HalfFloatType}),boy=new T.Vector2();
+const yolG=new T.PlaneGeometry(9.6,200,48,400);yolG.setAttribute('uv2',yolG.attributes.uv);
+const yolM=new T.MeshStandardMaterial({map:alb,normalMap:nrm,roughnessMap:rgh,aoMap:ao,roughness:1,envMapIntensity:.4});
+yolM.onBeforeCompile=s=>{s.uniforms.tY={value:yansima.texture};s.uniforms.boy={value:boy};
+s.fragmentShader='uniform sampler2D tY;uniform vec2 boy;\n'+s.fragmentShader.replace('#include <dithering_fragment>',
+'vec2 q=gl_FragCoord.xy/boy;float w=1.-smoothstep(.1,.6,roughnessFactor);gl_FragColor.rgb+=texture2D(tY,vec2(q.x,1.-q.y)).rgb*w*.7;')};
+const yol=new T.Mesh(yolG,yolM);yol.rotation.x=-Math.PI/2;yol.position.z=-80;yol.receiveShadow=true;sahne.add(yol);
+
+function ag(g,m,x,y,z,ebeveyn=sahne){const o=new T.Mesh(g,m);o.position.set(x,y,z);ebeveyn.add(o);return o}
+const std=(c,r=.9)=>new T.MeshStandardMaterial({color:c,roughness:r});
+const isik=(c,k)=>new T.MeshBasicMaterial({color:new T.Color(c).multiplyScalar(k)});
+[-12,12].forEach(x=>{const z=ag(new T.PlaneGeometry(14.4,200),std(0x5a3a28),x,-.01,-80);z.rotation.x=-Math.PI/2});
+const cizgi=[];const cg=new T.BoxGeometry(.1,.01,2),cm=std(0xe8e2d0,.5);
+for(let i=0;i<25;i++)[-2.2,2.2].forEach(x=>cizgi.push(ag(cg,cm,x,.006,-i*8)));
+[-.14,.14].forEach(x=>ag(new T.BoxGeometry(.1,.01,200),std(0xf2a81d,.5),x,.006,-80));
+[-4.6,4.6].forEach(x=>ag(new T.BoxGeometry(.12,.01,200),cm,x,.006,-80));
+ag(new T.BoxGeometry(.08,.25,200),std(0xb9b4ad,.35),5.5,.65,-80);
+const dag=std(0x8a4f52,1);dag.flatShading=true;
+for(let i=0;i<14;i++){const h=18+hash(i,3)*22,x=(i-6.5)*20;ag(new T.ConeGeometry(18,h,24,6),dag,x+(x<0?-12:12),h/2-4,-170-hash(3,i)*30)}
+const dekor=[],kayaG=new T.IcosahedronGeometry(1,3),kp_=kayaG.attributes.position;
+for(let i=0;i<kp_.count;i++){const v=new T.Vector3().fromBufferAttribute(kp_,i),k=.75+.5*hash(Math.round(v.x*4),Math.round(v.y*4+v.z*9));kp_.setXYZ(i,v.x*k,v.y*k,v.z*k)}
+kayaG.computeVertexNormals();
+const kaya=std(0xa8653f),cam1=std(0x1f2f22),govdeM=std(0x3a2418),direk=std(0xcfc8bc,.6),kirmizi=isik(0xd6202a,1.2),beyaz=std(0xf4f0e8,.6);
+const igne=new T.ConeGeometry(1,2,16),sutun=new T.BoxGeometry(.12,1,.12),tabela=new T.BoxGeometry(.9,.7,.06),ok=new T.BoxGeometry(.14,.4,.02);
+for(let i=0;i<24;i++){const g=new T.Group();g.position.z=-i*8;sahne.add(g);dekor.push(g);
+const k=ag(kayaG,kaya,-8-hash(i,1),1,0,g);k.scale.set(2.2,2.5+hash(i,2)*2.5,4.6);k.rotation.y=hash(i,4);
+for(const[x,y]of[[-10-hash(i,5)*4,3.5],[10+hash(i,6)*6,0]]){const h=.8+hash(x,i)*.8;ag(sutun,govdeM,x,y+.4,0,g);
+for(let j=0;j<3;j++)ag(igne,cam1,x,y+1.2+j*h,0,g).scale.set((1.5-j*.35)*h,h,(1.5-j*.35)*h)}
+ag(sutun,direk,5.55,.4,0,g);
+if(i%3==0){ag(sutun,direk,-5.4,.5,0,g);ag(tabela,beyaz,-5.4,1.3,0,g);for(const d of[-1,1])ag(ok,kirmizi,-5.4,1.3+d*.13,.05,g).rotation.z=d*.75}}
+
+// spor araba
+function profil(sekil,en,pah,daralt){const g=new T.ExtrudeGeometry(sekil,{depth:en,bevelSize:pah,bevelThickness:pah,bevelSegments:8,curveSegments:48});g.rotateY(Math.PI/2);g.translate(-en/2,0,0);
+const p=g.attributes.position;for(let i=0;i<p.count;i++)p.setX(i,p.getX(i)*daralt(p.getY(i),p.getZ(i)));g.computeVertexNormals();return g}
+const incelt=(y,z)=>1-.2*Math.pow(Math.min(1,Math.abs(z)/1.9),3)-.08*Math.max(0,y-.7);
+const gs=new T.Shape();gs.moveTo(-1.75,.36);gs.lineTo(-1.62,.36);gs.absarc(-1.15,.38,.47,Math.PI,0,true);gs.lineTo(.68,.3);gs.absarc(1.15,.38,.47,Math.PI,0,true);gs.lineTo(1.76,.3);
+gs.quadraticCurveTo(1.9,.5,1.5,.64);gs.quadraticCurveTo(1,.82,.5,.87);gs.quadraticCurveTo(-.5,.94,-1.2,.98);gs.lineTo(-1.72,.92);gs.quadraticCurveTo(-1.82,.6,-1.75,.36);
+const govde=profil(gs,1.52,.11,incelt);
+const ks=new T.Shape();ks.moveTo(-1.2,.92);ks.quadraticCurveTo(-.6,1.32,-.2,1.34);ks.quadraticCurveTo(.3,1.34,.95,.86);ks.lineTo(-1.2,.92);
+const cati=new T.Shape();cati.moveTo(-.62,1.26);cati.quadraticCurveTo(-.15,1.42,.32,1.24);cati.quadraticCurveTo(-.15,1.33,-.62,1.26);
+const ust=y=>1-.55*Math.max(0,y-.9);
+const kabin=profil(ks,1.18,.05,ust),tavan=profil(cati,1.14,.05,ust);
+const sil=(r,h,n=48)=>{const g=new T.CylinderGeometry(r,r,h,n);g.rotateZ(Math.PI/2);return g};
+const teker=new T.TorusGeometry(.27,.115,20,48);teker.rotateY(Math.PI/2);teker.scale(1.4,1,1);
+const disk=sil(.19,.08),gobek=sil(.06,.34,16),cember=new T.TorusGeometry(.25,.022,8,48);cember.rotateY(Math.PI/2);
+const kol=new T.BoxGeometry(.04,.48,.045),egzoz=new T.CylinderGeometry(.09,.09,.16,24,1,true);egzoz.rotateX(Math.PI/2);
+const lastik=std(0x08080a,.8),mat=std(0x111114,.55),krom=new T.MeshStandardMaterial({color:0xd5d8dd,metalness:1,roughness:.18,side:T.DoubleSide}),cam=new T.MeshPhysicalMaterial({color:0x0a1420,metalness:.6,roughness:.05,clearcoat:1});
+const pc=document.createElement('canvas');pc.width=256;pc.height=64;{const g=pc.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,256,64);g.fillStyle='#1747b0';g.fillRect(0,0,24,64);g.fillStyle='#111';g.font='700 40px system-ui';g.textAlign='center';g.fillText('34 GY 001',140,46)}
+const plaka=new T.MeshBasicMaterial({map:new T.CanvasTexture(pc)});plaka.map.encoding=T.sRGBEncoding;
+const lc=document.createElement('canvas');lc.width=lc.height=64;const lx=lc.getContext('2d'),gr=lx.createRadialGradient(32,32,4,32,32,32);gr.addColorStop(0,'#000e');gr.addColorStop(1,'#0000');lx.fillStyle=gr;lx.fillRect(0,0,64,64);
+const lekeM=new T.MeshBasicMaterial({map:new T.CanvasTexture(lc),transparent:true,depthWrite:false}),lekeG=new T.PlaneGeometry(1,1);
+function araba(c){const a=new T.Group();sahne.add(a);
+const boya=new T.MeshPhysicalMaterial({color:c,metalness:.6,roughness:.35,clearcoat:1,clearcoatRoughness:.03});
+const kutu=(w,h,d,m,x,y,z)=>ag(new T.BoxGeometry(w,h,d),m,x,y,z,a);
+ag(govde,boya,0,0,0,a);ag(kabin,cam,0,0,0,a);ag(tavan,boya,0,0,0,a);
+kutu(1.55,.06,.3,boya,0,1.14,1.62);kutu(1.3,.22,.1,mat,0,.47,1.82);kutu(.56,.15,.02,plaka,0,.62,1.92);for(let i=0;i<6;i++)kutu(.9,.025,.07,mat,0,1.04+i*.012,.78+i*.11);
+kutu(1.1,.035,.03,isik(0xff1020,2.5),0,.8,1.9);
+[-.3,0,.3].forEach(x=>kutu(.03,.14,.2,lastik,x,.36,1.82));
+for(const k of[-1,1]){kutu(.06,.2,.1,mat,k*.55,1.03,1.62);kutu(.36,.09,.05,isik(0xff1020,4),k*.5,.8,1.9);
+kutu(.3,.07,.05,isik(0xfff2cc,3),k*.45,.6,-1.88);kutu(.22,.11,.16,boya,k*.87,1,-.55);kutu(.06,.1,1.3,mat,k*.83,.34,0);
+ag(egzoz,krom,k*.45,.45,1.86,a);
+for(const z of[-1.15,1.15]){const x=k*.84;ag(teker,lastik,x,.385,z,a);ag(disk,mat,x,.385,z,a);ag(cember,krom,k*.99,.385,z,a);ag(gobek,krom,x,.385,z,a);
+for(let i=0;i<5;i++)ag(kol,krom,k*.98,.385,z,a).rotation.x=i*Math.PI/5;
+const l=ag(lekeG,lekeM,x,.012,z,a);l.rotation.x=-Math.PI/2;l.scale.set(.8,1.1,1)}}
+const g=ag(lekeG,lekeM,0,.01,0,a);g.rotation.x=-Math.PI/2;g.scale.set(2.8,4.6,1);
+a.traverse(o=>{if(o.isMesh&&!o.material.transparent)o.castShadow=true});return a}
+const ben=araba(0x1648d6),alev=[];
+const ag1=new T.ConeGeometry(.2,1.8,32,1,true);ag1.rotateX(Math.PI/2);ag1.translate(0,0,.9);
+[-.48,.48].forEach(x=>{for(const[c,k,s]of[[0xff5a0a,5,1],[0xffd75a,8,.6]]){const m=isik(c,k);m.transparent=true;m.blending=T.AdditiveBlending;m.depthWrite=false;const f=ag(ag1,m,x,.45,1.85,ben);f.userData.s=s;alev.push(f)}});
+
+// son işlem: hacimsel sis, bulanıklık, ışıma, ACES
+const qs=new T.Scene(),qk=new T.OrthographicCamera(-1,1,1,-1,0,1),q=ag(new T.PlaneGeometry(2,2),null,0,0,0,qs);
+const sm=(f,u)=>new T.ShaderMaterial({uniforms:u,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:'varying vec2 v;'+f,depthTest:false});
+const ana=new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType});ana.depthTexture=new T.DepthTexture();
+const b1=new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType}),b2=b1.clone();
+const parlak=sm('uniform sampler2D t;void main(){vec3 c=texture2D(t,v).rgb;gl_FragColor=vec4(c*smoothstep(1.,2.,max(c.r,max(c.g,c.b))),1.);}',{t:{value:ana.texture}});
+const bulan=sm('uniform sampler2D t;uniform vec2 d;void main(){vec3 c=vec3(0.);for(int i=-6;i<=6;i++)c+=texture2D(t,v+d*float(i)).rgb*exp(-float(i*i)/14.);gl_FragColor=vec4(c/6.6,1.);}',{t:{value:null},d:{value:new T.Vector2()}});
+const son=sm(`uniform sampler2D t,dt,bl;uniform mat4 ters;uniform vec3 kp;uniform float hb,zaman,yolZ;
+float h(vec3 p){return fract(sin(dot(floor(p),vec3(12.9,78.2,37.7)))*43758.5);}
+float n(vec3 p){vec3 f=fract(p);f=f*f*(3.-2.*f);vec2 e=vec2(1,0);return mix(mix(mix(h(p),h(p+e.xyy),f.x),mix(h(p+e.yxy),h(p+e.xxy),f.x),f.y),mix(mix(h(p+e.yyx),h(p+e.xyx),f.x),mix(h(p+e.yxx),h(p+e.xxx),f.x),f.y),f.z);}
+void main(){vec4 p=ters*vec4(v*2.-1.,texture2D(dt,v).x*2.-1.,1.);vec3 y=p.xyz/p.w-kp;float L=length(y);vec3 r=y/L;L=min(L,110.);
+float m=max(smoothstep(10.,30.,L),smoothstep(.25,.5,abs(v.x-.5)))*hb;vec3 c=vec3(0.);
+for(int i=0;i<8;i++)c+=texture2D(t,v-(v-vec2(.5,.6))*m*float(i)/8.).rgb;c/=8.;
+float T_=1.,ad=L/20.;vec3 s=vec3(0.);for(int i=0;i<20;i++){vec3 w=kp+r*ad*(float(i)+h(vec3(v*900.,1.)));
+float d=smoothstep(1.5,8.,w.y)*(1.-smoothstep(14.,30.,w.y))*n(vec3(w.x,w.y,w.z-yolZ)*.18+zaman*.1)*.045+.004;
+float a=exp(-d*ad);s+=T_*(1.-a)*vec3(.75,.36,.24);T_*=a;}
+c=c*T_+s+texture2D(bl,v).rgb*.8;
+c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}`,
+{t:{value:ana.texture},dt:{value:ana.depthTexture},bl:{value:b1.texture},ters:{value:new T.Matrix4()},kp:{value:kam.position},hb:{value:0},zaman:{value:0},yolZ:{value:0}});
+function gec(m,h){q.material=m;R.setRenderTarget(h);R.render(qs,qk)}
+function boyutla(){const w=cv.clientWidth,h=cv.clientHeight;R.setSize(w,h,false);R.getDrawingBufferSize(boy);ana.setSize(boy.x,boy.y);yansima.setSize(boy.x/2,boy.y/2);b1.setSize(boy.x/4,boy.y/4);b2.setSize(boy.x/4,boy.y/4);
+kam.aspect=w/h;kam.fov=w<h?70:55;kam.updateProjectionMatrix()}
+addEventListener('resize',boyutla);boyutla();
+
+// oyun
+let serit=1,oyun=false,trafik=[],skor=0,hiz=0,say=0,nitro=false,depo=1,once=0,rekor=0,mesafe=0;
+try{rekor=+localStorage.getItem('geceYoluRekor')||0}catch(e){}
+$('rekor').textContent='Rekor: '+rekor;
+const sx=i=>(i-1.5)*2.2;ben.position.x=sx(1);
+function basla(){trafik.forEach(a=>sahne.remove(a));trafik=[];serit=1;skor=0;hiz=22;say=0;depo=1;oyun=true;$('mesaj').textContent='';$('basla').textContent='Yeniden'}
+function git(d){if(oyun)serit=Math.max(0,Math.min(3,serit+d))}
+$('sol').onpointerdown=()=>git(-1);$('sag').onpointerdown=()=>git(1);$('basla').onclick=basla;
+$('nitro').onpointerdown=()=>nitro=true;['pointerup','pointercancel','pointerleave'].forEach(e=>$('nitro').addEventListener(e,()=>nitro=false));
+addEventListener('keydown',e=>{if(e.code=='ArrowLeft'||e.code=='KeyA')git(-1);if(e.code=='ArrowRight'||e.code=='KeyD')git(1);if(e.code=='KeyN'||e.code=='ArrowUp')nitro=true;if(e.code=='Space'){e.preventDefault();if(!oyun)basla()}});
+addEventListener('keyup',e=>{if(e.code=='KeyN'||e.code=='ArrowUp')nitro=false});
+function kare(t){const d=Math.min((t-once)/1000||0,.05);once=t;
+const acik=oyun&&nitro&&depo>0,v=oyun?hiz+(acik?28:0):6;
+depo=Math.max(0,Math.min(1,depo+(acik?-.35:.035)*d));$('nitro').textContent='Nitro %'+(depo*100|0);
+mesafe+=v*d;for(const m of[alb,nrm,rgh,ao])m.offset.y=(mesafe/9.6)%1;
+for(const c of cizgi){c.position.z+=v*d;if(c.position.z>12)c.position.z-=200}
+for(const g of dekor){g.position.z+=v*d;if(g.position.z>16)g.position.z-=192}
+const fark=sx(serit)-ben.position.x;ben.position.x+=fark*Math.min(1,d*9);ben.rotation.y=-fark*.08;
+if(oyun){const sev=1+(skor/150|0);hiz=Math.min(70,hiz+(.4+Math.min(sev,8)*.15)*d);skor+=v*d/3;say-=v*.6*d;
+if(say<=0){say=Math.max(11,22-sev*1.5);const a=araba([0xc1121f,0x0a9396,0xdddddd,0x7b2cbf][Math.random()*4|0]);const s=Math.random()*4|0;a.position.set(sx(s),0,-120);
+const sinyal=ag(new T.BoxGeometry(.2,.16,.08),isik(0xff9900,7),0,.82,1.93,a);sinyal.visible=false;
+a.userData={s,sinyal,bekle:.3+Math.random()*1.5,uyari:0};trafik.push(a)}
+for(const a of trafik){a.position.z+=v*.6*d;
+const u=a.userData,z=a.position.z;
+if(u.hedef===undefined){u.bekle-=d;if(u.bekle<=0&&z>-100&&z<-v){u.bekle=Math.max(.5,2.5-sev*.25)+Math.random();
+const h=u.s+(u.s==0?1:u.s==3?-1:Math.random()<.5?-1:1);
+if(Math.random()<Math.min(.85,.2+sev*.1)&&!trafik.some(b=>b!==a&&(b.userData.s==h||b.userData.hedef==h)&&Math.abs(b.position.z-z)<10)){u.hedef=h;u.uyari=Math.max(.35,.75-sev*.05)}}}
+if(u.hedef!==undefined){u.uyari-=d;u.sinyal.position.x=u.hedef>u.s?.6:-.6;u.sinyal.visible=(t/120|0)%2==0;
+if(u.uyari<=0){const f=sx(u.hedef)-a.position.x,adim=Math.min(Math.abs(f),(2.2+Math.min(sev,8)*.3)*d);a.position.x+=Math.sign(f)*adim;a.rotation.y=-Math.sign(f)*.08;
+if(Math.abs(f)-adim<.01){u.s=u.hedef;u.hedef=undefined;u.sinyal.visible=false;a.rotation.y=0}}}if(Math.abs(a.position.x-ben.position.x)<1.7&&Math.abs(a.position.z)<3.5){oyun=false;
+if(skor>rekor){rekor=skor|0;try{localStorage.setItem('geceYoluRekor',rekor)}catch(e){}$('rekor').textContent='Rekor: '+rekor}
+$('mesaj').textContent='Kaza! Skorun: '+(skor|0)}}
+trafik=trafik.filter(a=>a.position.z<15||(sahne.remove(a),false));$('skor').textContent='Skor: '+(skor|0)+'  Seviye: '+sev}
+for(const f of alev){f.visible=oyun;const s=f.userData.s*(acik?1.25:.4);f.scale.set(s,s,s*(.8+Math.random()*.7))}
+kam.position.set(ben.position.x*.6,2.7,6.6);kam.lookAt(ben.position.x*.8,.9,-5);
+ayna.copy(kam);ayna.position.y=-2.7;ayna.lookAt(ben.position.x*.8,-.9,-5);
+yol.visible=false;R.setRenderTarget(yansima);R.render(sahne,ayna);yol.visible=true;
+R.setRenderTarget(ana);R.render(sahne,kam);
+gec(parlak,b1);for(let i=1;i<3;i++){bulan.uniforms.t.value=b1.texture;bulan.uniforms.d.value.set(i*4/boy.x,0);gec(bulan,b2);bulan.uniforms.t.value=b2.texture;bulan.uniforms.d.value.set(0,i*4/boy.y);gec(bulan,b1)}
+const u=son.uniforms;u.ters.value.multiplyMatrices(kam.matrixWorld,kam.projectionMatrixInverse);u.zaman.value=t/1000;u.yolZ.value=mesafe;u.hb.value=acik?.09:oyun?.025:0;
+gec(son,null);requestAnimationFrame(kare)}
+requestAnimationFrame(kare);
+</script><script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js")</script><script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js")</script></body></html>
